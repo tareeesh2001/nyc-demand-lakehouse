@@ -1,4 +1,16 @@
-.env
-docker/airflow/logs
-__pycache__/
 .venv/
+__pycache__/
+*.pyc
+.DS_Store
+docker/airflow/logs/
+docs/quality_report.md
+docs/_touch.txt
+data/
+spark-warehouse/
+.vscode/*
+!.vscode/settings.json
+docker/silver/
+
+# Environment files
+.env
+docker/.env

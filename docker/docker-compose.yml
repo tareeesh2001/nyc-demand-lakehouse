@@ -1,0 +1,105 @@
+services:
+  minio:
+    image: minio/minio:latest
+    container_name: minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+    ports: ["9000:9000", "9001:9001"]
+    volumes:
+      - ../data:/data
+
+  redpanda:
+    image: redpandadata/redpanda:latest
+    container_name: redpanda
+    command: redpanda start --overprovisioned --smp 1 --memory 1G --reserve-memory 0M --node-id 0 --check=false
+    ports: ["9092:9092"]
+
+  postgres:
+    image: postgres:15
+    container_name: airflow-postgres
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow
+      POSTGRES_DB: airflow
+    volumes:
+      - airflow-db:/var/lib/postgresql/data
+
+  airflow-init:
+    image: apache/airflow:2.9.2
+    depends_on: [postgres]
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres/airflow
+      _AIRFLOW_WWW_USER_USERNAME: ${_AIRFLOW_WWW_USER_USERNAME}
+      _AIRFLOW_WWW_USER_PASSWORD: ${_AIRFLOW_WWW_USER_PASSWORD}
+    user: "0:0"
+    entrypoint: /bin/bash
+    command: -c "airflow db init && airflow users create --username $$(_AIRFLOW_WWW_USER_USERNAME) --password $$(_AIRFLOW_WWW_USER_PASSWORD) --firstname a --lastname b --role Admin --email a@b.c || true"
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags
+      - ./airflow/plugins:/opt/airflow/plugins
+      - ./airflow/logs:/opt/airflow/logs
+
+  airflow-webserver:
+    image: apache/airflow:2.9.2
+    container_name: airflow-web
+    depends_on:
+      - postgres
+    environment:            # <-- mapping, not a list
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres/airflow
+      PROJECT_DIR: "/Users/tareeshmuluguru/Developer/nyc-demand-lakehouse"
+      DOCKER_NETWORK: docker_default
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags
+      - ./airflow/plugins:/opt/airflow/plugins
+      - ./airflow/logs:/opt/airflow/logs
+      - ../pipelines:/opt/pipelines:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ../docs:/opt/airflow/docs 
+    ports:
+      - "8080:8080"
+    command: webserver
+
+  airflow-scheduler:
+    image: apache/airflow:2.9.2
+    container_name: airflow-scheduler
+    depends_on:
+      - postgres
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@postgres/airflow
+      PROJECT_DIR: "/Users/tareeshmuluguru/Developer/nyc-demand-lakehouse"
+      DOCKER_NETWORK: docker_default
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags
+      - ./airflow/plugins:/opt/airflow/plugins
+      - ./airflow/logs:/opt/airflow/logs
+      - ../pipelines:/opt/pipelines:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ../docs:/opt/airflow/docs 
+    command: scheduler
+
+  spark:
+    image: bitnami/spark:3.5
+    container_name: spark
+    environment:
+      - SPARK_MODE=master
+      - HOME=/tmp
+      - USER=spark
+      - HADOOP_USER_NAME=spark
+      - JAVA_TOOL_OPTIONS=-Duser.home=/tmp -Divy.home=/tmp/.ivy2 -Duser.name=spark
+      # optional but nice: force simple auth explicitly
+      - SPARK_DAEMON_JAVA_OPTS=-Dhadoop.security.authentication=simple
+    ports: ["7077:7077", "8081:8080"]
+    volumes:
+      - ../pipelines:/opt/pipelines
+      - ../data:/opt/data
+
+
+
+
+volumes:
+  airflow-db:
